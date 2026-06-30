@@ -1,3 +1,9 @@
+# Node / Vite
+node_modules/
+dist/
+*.local
+.vite/
+
 .streamlit/secrets.toml
 
 # Byte-compiled / optimized / DLL files
