@@ -1,8 +1,8 @@
-import { isSolid, isFluid } from '../world/blocks.js';
+import { isFluid } from '../world/blocks.js';
 
-// Amanatides & Woo voxel traversal. Returns the first solid (non-fluid) voxel
-// hit within maxDist, plus the face normal we entered through (for placement),
-// or null.
+// Amanatides & Woo voxel traversal. Returns the first non-air, non-fluid
+// voxel hit within maxDist (solid blocks AND cross plants — both breakable),
+// plus the face normal we entered through (for placement), or null.
 export function raycastVoxel(world, origin, dir, maxDist = 6) {
   let x = Math.floor(origin.x);
   let y = Math.floor(origin.y);
@@ -34,8 +34,8 @@ export function raycastVoxel(world, origin, dir, maxDist = 6) {
 
   while (t <= maxDist) {
     const b = world.getBlock(x, y, z);
-    if (b !== 0 && isSolid(b) && !isFluid(b)) {
-      return { x, y, z, nx, ny, nz };
+    if (b !== 0 && !isFluid(b)) {
+      return { x, y, z, nx, ny, nz, block: b };
     }
     if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
       x += stepX;

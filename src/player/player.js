@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isSolid } from '../world/blocks.js';
+import { isSolid, isFluid } from '../world/blocks.js';
 import { WORLD_HEIGHT } from '../world/chunk.js';
 
 const WIDTH = 0.6;
@@ -14,12 +14,24 @@ const SPRINT_SPEED = 7.5;
 const FLY_SPEED = 11;
 const MAX_FALL = 45;
 
+const SWIM_SPEED = 3.1;
+const SWIM_UP = 4.4;
+const WATER_GRAVITY = GRAVITY * 0.18;
+const MAX_SINK = 4.5;
+
+const BOB_AMP = 0.055;
+
 export class Player {
   constructor(spawn) {
     this.position = new THREE.Vector3(spawn.x, spawn.y, spawn.z); // feet center
     this.velocity = new THREE.Vector3();
     this.onGround = false;
     this.flying = false;
+    this.inWater = false;
+    this.headInWater = false;
+    this.moving = false;
+    this.sprinting = false;
+    this.bobPhase = 0;
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
@@ -76,6 +88,27 @@ export class Player {
   }
 
   update(dt, world, controls) {
+    // Water state (feet / eyes).
+    const fx = Math.floor(this.position.x);
+    const fz = Math.floor(this.position.z);
+    this.inWater =
+      isFluid(world.getBlock(fx, Math.floor(this.position.y + 0.3), fz)) ||
+      isFluid(world.getBlock(fx, Math.floor(this.position.y + 1.1), fz));
+    // The rendered water surface sits at 0.875 of the top water voxel, so an
+    // eye in that voxel but above the plane is NOT underwater (stops the
+    // underwater tint flickering while swimming at the surface).
+    const eyeY = this.position.y + EYE;
+    const eyeVoxY = Math.floor(eyeY);
+    let head = isFluid(world.getBlock(fx, eyeVoxY, fz));
+    if (
+      head &&
+      !isFluid(world.getBlock(fx, eyeVoxY + 1, fz)) &&
+      eyeY - eyeVoxY > 0.875
+    ) {
+      head = false;
+    }
+    this.headInWater = head;
+
     // Movement basis from camera yaw (flattened to horizontal plane).
     controls.camera.getWorldDirection(this._forward);
     this._forward.y = 0;
@@ -95,8 +128,10 @@ export class Player {
     wish.addScaledVector(this._forward, mz);
     wish.addScaledVector(this._right, mx);
     if (wish.lengthSq() > 0) wish.normalize();
+    this.moving = wish.lengthSq() > 0;
 
     const sprinting = k['ShiftLeft'] || k['ShiftRight'];
+    this.sprinting = sprinting && this.moving;
 
     if (this.flying) {
       const speed = FLY_SPEED;
@@ -106,6 +141,14 @@ export class Player {
       if (k['Space']) vy += 1;
       if (sprinting) vy -= 1;
       this.velocity.y = vy * speed;
+    } else if (this.inWater) {
+      // Swimming: buoyant, slow, space paddles up.
+      const speed = sprinting ? SWIM_SPEED * 1.4 : SWIM_SPEED;
+      this.velocity.x = wish.x * speed;
+      this.velocity.z = wish.z * speed;
+      this.velocity.y -= WATER_GRAVITY * dt;
+      if (this.velocity.y < -MAX_SINK) this.velocity.y = -MAX_SINK;
+      if (k['Space']) this.velocity.y = SWIM_UP;
     } else {
       const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
       this.velocity.x = wish.x * speed;
@@ -142,9 +185,19 @@ export class Player {
       this.velocity.set(0, 0, 0);
     }
 
+    // Head bob while walking on the ground.
+    if (this.moving && this.onGround && !this.flying && !this.inWater) {
+      const horiz = Math.hypot(this.velocity.x, this.velocity.z);
+      this.bobPhase += dt * horiz * 1.8;
+    }
+    const bob =
+      this.moving && this.onGround && !this.flying && !this.inWater
+        ? Math.sin(this.bobPhase) * BOB_AMP
+        : 0;
+
     // Camera follows the eyes.
     const eye = this.eyePosition;
-    controls.camera.position.set(eye.x, eye.y, eye.z);
+    controls.camera.position.set(eye.x, eye.y + bob, eye.z);
   }
 
   toggleFly() {

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Voxelcraft — a Minecraft-style sandbox</title>
+    <title>Voxelcraft — sandbox estilo Minecraft</title>
     <link rel="icon" href="data:," />
   </head>
   <body>
@@ -11,33 +11,34 @@
       <canvas id="game"></canvas>
 
       <div id="crosshair"></div>
+      <div id="underwater"></div>
 
       <div id="hud-info">
         <span id="fps">-- fps</span>
         <span id="coords">x:0 y:0 z:0</span>
-        <span id="clock">☀ day</span>
+        <span id="clock">☀ dia</span>
       </div>
 
       <div id="hotbar"></div>
 
-      <button id="newworld" title="Generate a brand new world">New World</button>
+      <button id="newworld" title="Gerar um mundo totalmente novo">Novo Mundo</button>
 
       <div id="overlay">
         <div class="panel">
           <h1>VOXELCRAFT</h1>
-          <p class="tagline">A playable Minecraft-style voxel sandbox</p>
-          <p class="cta">Click to play</p>
+          <p class="tagline">Um sandbox voxel jogável estilo Minecraft</p>
+          <p class="cta">Clique para jogar</p>
           <ul class="controls">
-            <li><b>WASD</b> — move</li>
-            <li><b>Mouse</b> — look around</li>
-            <li><b>Space</b> — jump (double-tap to toggle fly)</li>
-            <li><b>Shift</b> — sprint / descend while flying</li>
-            <li><b>Left click</b> — break block</li>
-            <li><b>Right click</b> — place block</li>
-            <li><b>1–8 / scroll</b> — select block</li>
-            <li><b>Esc</b> — release mouse</li>
+            <li><b>WASD</b> — mover</li>
+            <li><b>Mouse</b> — olhar</li>
+            <li><b>Espaço</b> — pular (2x = voar)</li>
+            <li><b>Shift</b> — correr / descer voando</li>
+            <li><b>Segurar botão esq.</b> — minerar</li>
+            <li><b>Botão dir.</b> — colocar bloco</li>
+            <li><b>1–9 / scroll</b> — escolher bloco</li>
+            <li><b>Esc</b> — soltar o mouse</li>
           </ul>
-          <p class="hint">Your world auto-saves to this browser.</p>
+          <p class="hint">Biomas, animais, cavernas e ciclo de dia/noite. Seu mundo salva automaticamente neste navegador.</p>
         </div>
       </div>
     </div>

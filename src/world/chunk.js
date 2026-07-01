@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { BLOCK, tileFor, isTransparent, isFluid } from './blocks.js';
+import { BLOCK, tileFor, isTransparent, isFluid, isCross } from './blocks.js';
 import { tileUV } from './textures.js';
 
 export const CHUNK_SIZE = 16;
 export const WORLD_HEIGHT = 64;
 const AREA = CHUNK_SIZE * CHUNK_SIZE;
+
+// Water surface sits slightly below the block top, like Minecraft.
+const WATER_SURFACE = 0.875;
+const WATER_UV_SCALE = 0.25; // world blocks per texture repeat
 
 export function blockIndex(lx, ly, lz) {
   return ly * AREA + lz * CHUNK_SIZE + lx;
@@ -118,6 +122,22 @@ const FACES = [
   },
 ];
 
+// Two diagonal quads for cross-shaped plants (rendered DoubleSide).
+const CROSS_QUADS = [
+  [
+    [0.12, 0, 0.12],
+    [0.88, 0, 0.88],
+    [0.88, 1, 0.88],
+    [0.12, 1, 0.12],
+  ],
+  [
+    [0.12, 0, 0.88],
+    [0.88, 0, 0.12],
+    [0.88, 1, 0.12],
+    [0.12, 1, 0.88],
+  ],
+];
+
 export class Chunk {
   constructor(cx, cz) {
     this.cx = cx;
@@ -127,6 +147,7 @@ export class Chunk {
     this.dirty = true;
     this.mesh = null;
     this.waterMesh = null;
+    this.foliageMesh = null;
   }
 
   get(lx, ly, lz) {
@@ -152,6 +173,7 @@ export class Chunk {
 
     const op = { pos: [], norm: [], col: [], uv: [], idx: [], count: 0 };
     const wa = { pos: [], norm: [], col: [], uv: [], idx: [], count: 0 };
+    const fo = { pos: [], norm: [], col: [], uv: [], idx: [], count: 0 };
 
     const addFace = (sink, face, lx, ly, lz, type) => {
       const tile = tileFor(type, face.name);
@@ -169,14 +191,62 @@ export class Chunk {
       sink.count += 4;
     };
 
+    // Water uses its own tiling texture with world-space UVs so the pattern
+    // flows seamlessly across chunk borders. `drop` lowers top corners.
+    const addWaterFace = (face, lx, ly, lz, wx, wz, drop) => {
+      const t = face.tint;
+      for (let i = 0; i < 4; i++) {
+        const c = face.corners[i];
+        const cy = drop && c[1] === 1 ? WATER_SURFACE : c[1];
+        wa.pos.push(lx + c[0], ly + cy, lz + c[2]);
+        wa.norm.push(face.dir[0], face.dir[1], face.dir[2]);
+        wa.col.push(t, t, t);
+        if (face.dir[1] !== 0) {
+          wa.uv.push((wx + c[0]) * WATER_UV_SCALE, (wz + c[2]) * WATER_UV_SCALE);
+        } else if (face.dir[0] !== 0) {
+          wa.uv.push((wz + c[2]) * WATER_UV_SCALE, (ly + cy) * WATER_UV_SCALE);
+        } else {
+          wa.uv.push((wx + c[0]) * WATER_UV_SCALE, (ly + cy) * WATER_UV_SCALE);
+        }
+      }
+      const b = wa.count;
+      wa.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      wa.count += 4;
+    };
+
+    const addCross = (lx, ly, lz, type) => {
+      const tile = tileFor(type, 'side');
+      for (const quad of CROSS_QUADS) {
+        for (let i = 0; i < 4; i++) {
+          const c = quad[i];
+          fo.pos.push(lx + c[0], ly + c[1], lz + c[2]);
+          fo.norm.push(0, 1, 0); // up-facing normal = evenly lit
+          fo.col.push(1, 1, 1);
+          const [uu, vv] = tileUV(tile, i === 1 || i === 2 ? 1 : 0, c[1]);
+          fo.uv.push(uu, vv);
+        }
+        const b = fo.count;
+        fo.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        fo.count += 4;
+      }
+    };
+
     for (let ly = 0; ly < WORLD_HEIGHT; ly++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
           const type = this.data[blockIndex(lx, ly, lz)];
           if (type === BLOCK.AIR) continue;
-          const fluid = isFluid(type);
           const wx = ox + lx;
           const wz = oz + lz;
+
+          if (isCross(type)) {
+            addCross(lx, ly, lz, type);
+            continue;
+          }
+
+          const fluid = isFluid(type);
+          const drop =
+            fluid && world.getBlock(wx, ly + 1, wz) !== BLOCK.WATER;
           for (const face of FACES) {
             const nt = world.getBlock(
               wx + face.dir[0],
@@ -184,8 +254,14 @@ export class Chunk {
               wz + face.dir[2]
             );
             if (fluid) {
-              // Water only draws against air (top surface + exposed sides).
-              if (nt === BLOCK.AIR) addFace(wa, face, lx, ly, lz, type);
+              // Water draws against any non-water transparent neighbour
+              // (air, cross plants, leaves) so shores and pools show through.
+              if (
+                nt === BLOCK.AIR ||
+                (isTransparent(nt) && nt !== BLOCK.WATER)
+              ) {
+                addWaterFace(face, lx, ly, lz, wx, wz, drop);
+              }
             } else if (Chunk.faceVisible(type, nt)) {
               addFace(op, face, lx, ly, lz, type);
             }
@@ -196,11 +272,13 @@ export class Chunk {
 
     this.mesh = this._commit(this.mesh, op, materials.opaque, ox, oz);
     this.waterMesh = this._commit(this.waterMesh, wa, materials.water, ox, oz);
+    this.foliageMesh = this._commit(this.foliageMesh, fo, materials.foliage, ox, oz);
     this.dirty = false;
 
     const added = [];
     if (this.mesh) added.push(this.mesh);
     if (this.waterMesh) added.push(this.waterMesh);
+    if (this.foliageMesh) added.push(this.foliageMesh);
     return added;
   }
 
@@ -224,15 +302,13 @@ export class Chunk {
   }
 
   dispose() {
-    if (this.mesh) {
-      this.mesh.geometry.dispose();
-      this.mesh.parent && this.mesh.parent.remove(this.mesh);
-      this.mesh = null;
-    }
-    if (this.waterMesh) {
-      this.waterMesh.geometry.dispose();
-      this.waterMesh.parent && this.waterMesh.parent.remove(this.waterMesh);
-      this.waterMesh = null;
+    for (const key of ['mesh', 'waterMesh', 'foliageMesh']) {
+      const m = this[key];
+      if (m) {
+        m.geometry.dispose();
+        m.parent && m.parent.remove(m);
+        this[key] = null;
+      }
     }
   }
 }
